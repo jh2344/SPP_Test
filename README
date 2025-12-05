@@ -1,1 +1,69 @@
-SPP initial analysis
+# Solubility Proteome Profiling (SPP) DIA-NN analysis (R)
+
+This repository now provides an R-based workflow for analysing DIA-NN output from solubility proteome profiling experiments comparing RNase-treated (SPP plus) and untreated (SPP minus) samples.
+
+## What the script does
+- Calculates iBAQ values using a reference FASTA (e.g., `harpagifer_proteome_PD.fasta`) by estimating tryptic peptide counts for each protein group.
+- Builds a to-scale Venn diagram showing protein overlap between SPP plus and SPP minus.
+- Extracts proteins unique to SPP plus and flags whether they match supplied stress granule/RNA-binding protein (RBP) reference lists.
+- Identifies proteins enriched in SPP plus based on log2 fold change and performs the same reference tagging to propose novel candidates.
+- Generates a volcano-style scatter plot (log2 iBAQ fold change vs. mean log10 iBAQ) highlighting enriched proteins.
+- Writes gene/protein lists for downstream tools (DAVID/InterPro, D2P2, seqLogo) and optionally processes peptide-level tables.
+
+## Requirements (R packages)
+Install the following CRAN/Bioconductor packages: `tidyverse`, `janitor`, `Biostrings`, `cleaver`, `VennDiagram`, `ggrepel`.
+
+The script now auto-installs missing packages (CRAN + Bioconductor) when it starts, so you can simply run `Rscript spp_analysis.R ...` on a clean R setup. If you prefer to preinstall manually:
+```r
+install.packages(c("tidyverse", "janitor", "VennDiagram", "ggrepel"))
+if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+BiocManager::install(c("Biostrings", "cleaver"))
+```
+
+## Usage
+Run the analysis from the repository root with key-value arguments:
+
+```bash
+Rscript spp_analysis.R \
+  protein_file=path/to/diann_proteinGroups.tsv \
+  fasta_file=path/to/harpagifer_proteome_PD.fasta \
+  known_sg_file=data/known_stress_granule_proteins.tsv \
+  known_rbp_file=data/known_RNA_binding_proteins.tsv \
+  output_dir=analysis_outputs
+```
+
+If you are using DIA-NN's `report.pr_matrix.tsv` as your protein-level table, pass it as `protein_file=`. The script only needs two intensity columns—one for SPP minus and one for SPP plus—so adjust `plus_pattern` / `minus_pattern` if your filenames differ from the defaults (`SPP_plus.raw`, `SPP_minus.raw`).
+
+Required inputs (minimum):
+- `protein_file`: DIA-NN protein-level table (e.g., `report.pr_matrix.tsv`). Must include `Protein.Group`, `Genes`, and one intensity column per condition (plus/minus).
+- `fasta_file`: FASTA used for iBAQ digestion (e.g., `harpagifer_proteome_PD.fasta`).
+
+Optional inputs:
+- `peptide_file`: DIA-NN peptide/precursor table if you want seqLogo exports.
+- `known_sg_file` / `known_rbp_file`: TSV/CSV with a first column of gene symbols (e.g., `data/stress_granule_rbp_reference.csv`).
+
+Optional arguments:
+- `peptide_file`: DIA-NN peptide/precursor table for seqLogo candidate export.
+- `plus_pattern` / `minus_pattern`: regex to match intensity columns (defaults: `SPP_plus\.raw$`, `SPP_minus\.raw$`).
+- `fc_cut`: log2 fold-change threshold for “highly enriched in plus” (default: 2, i.e., 4-fold).
+- `abund_cut`: mean log10(iBAQ) abundance cutoff (default: 6). Adjust if intensities differ in scale.
+- `min_len` / `max_len`: peptide length bounds for the in-silico tryptic digest (default: 6–30 aa).
+
+Outputs (written to `output_dir`):
+- `proteins_with_ibaq.tsv`: Protein table with theoretical peptide counts and iBAQ columns.
+- `unique_SPP_plus_proteins.tsv` / `unique_SPP_minus_proteins.tsv`: Presence/absence calls by condition.
+- `unique_SPP_plus_annotated.tsv`: Unique-plus proteins annotated against SG/RBP lists, plus novel calls.
+- `highly_enriched_SPP_plus_annotated.tsv`: Log2FC-based enriched proteins annotated.
+- `novel_*` TSVs: Subsets flagged as novel stress granule candidates.
+- `SPP_venn_minus_plus.png`: Venn diagram of detected proteins.
+- `SPP_volcano_quadrant_plot.png`: Volcano-style plot (log2 iBAQ FC vs. mean log10 iBAQ).
+- DAVID/D2P2/seqLogo helper lists as described in the script comments.
+
+### Stress granule / RBP reference file
+Copy `data/stress_granule_rbp_reference.csv` to your local project folder (or point `known_sg_file=` at it). It contains a curated stress granule/RBP panel including TRIM25 alongside canonical SG markers (G3BP1/2, TIA1, UBAP2L, CAPRIN1, etc.). You can append your own symbols as needed; the script treats the first column as gene symbols.
+
+## Notes
+- iBAQ peptide counts are derived from a tryptic digest of the supplied FASTA; if a protein group cannot be matched, the script falls back to DIA-NN’s `N.Proteotypic.Sequences` when available.
+- Gene symbols are parsed from the `Genes` column by splitting on `;` and extracting the third underscore-delimited token (e.g., `sp_Q5RC80_RBM39_PONAB` → `RBM39`). Adjust `get_gene_symbol` in `spp_analysis.R` if your identifiers differ.
+- The volcano plot is descriptive (no p-values) because only single plus/minus intensities are assumed; thresholds can be tuned via `fc_cut` and `abund_cut`.
+- The container environment for this repository does not ship with R packages preinstalled; the quickest path is to run the script on your local machine with the DIA-NN TSV (e.g., `report.pr_matrix.tsv`) and FASTA available. If you prefer to use the container, install the listed packages first.
