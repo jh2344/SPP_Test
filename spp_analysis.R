@@ -1,15 +1,7 @@
 #!/usr/bin/env Rscript
 
-# Usage (examples):
-# Rscript spp_analysis.R \
-#   protein_file=path/to/report.pr_matrix.tsv \
-#   fasta_file=path/to/harpagifer_proteome_PD.fasta \
-#   output_dir=analysis_outputs
-#
-# Optional: add peptide_file=path/to/diann_precursors.tsv to enable seqLogo exports.
-
 # Lightweight installer so the script is self-contained when run on a clean R setup.
-required_cran <- c("tidyverse", "janitor", "VennDiagram")
+required_cran <- c("tidyverse", "janitor", "VennDiagram", "ggrepel")
 required_bioc <- c("Biostrings", "cleaver")
 
 install_if_missing <- function(pkgs, repos = getOption("repos")) {
@@ -32,6 +24,7 @@ suppressPackageStartupMessages({
   library(Biostrings)
   library(cleaver)
   library(VennDiagram)
+  library(ggrepel)
 })
 
 #--------------------------------------
@@ -40,10 +33,10 @@ suppressPackageStartupMessages({
 parse_args <- function() {
   args <- commandArgs(trailingOnly = TRUE)
   defaults <- list(
-    protein_file = "report.pr_matrix.tsv",           # example DIA-NN protein table
+    protein_file = NULL,
     peptide_file = NULL,
-    fasta_file = "harpagifer_proteome_PD.fasta",     # example FASTA
-    known_sg_file = "data/stress_granule_rbp_reference.csv",
+    fasta_file = NULL,
+    known_sg_file = NULL,
     known_rbp_file = NULL,
     output_dir = "SPP_output",
     fc_cut = 2,
@@ -117,15 +110,6 @@ main <- function() {
 
   if (is.null(args$protein_file) || is.null(args$fasta_file)) {
     stop("Provide at least protein_file= and fasta_file= arguments.")
-  }
-
-  if (!file.exists(args$protein_file)) {
-    stop("protein_file not found: ", args$protein_file,
-         "\nPass protein_file=... or place report.pr_matrix.tsv beside the script.")
-  }
-  if (!file.exists(args$fasta_file)) {
-    stop("fasta_file not found: ", args$fasta_file,
-         "\nPass fasta_file=... (e.g., path/to/harpagifer_proteome_PD.fasta).")
   }
 
   dir.create(args$output_dir, showWarnings = FALSE, recursive = TRUE)
