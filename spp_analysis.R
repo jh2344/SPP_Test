@@ -1,15 +1,7 @@
 #!/usr/bin/env Rscript
 
-# Usage (examples):
-# Rscript spp_analysis.R \
-#   protein_file=path/to/report.pr_matrix.tsv \
-#   fasta_file=path/to/harpagifer_proteome_PD.fasta \
-#   output_dir=analysis_outputs
-#
-# Optional: add peptide_file=path/to/diann_precursors.tsv to enable seqLogo exports.
-
 # Lightweight installer so the script is self-contained when run on a clean R setup.
-required_cran <- c("tidyverse", "janitor", "VennDiagram")
+required_cran <- c("tidyverse", "janitor", "VennDiagram", "ggrepel")
 required_bioc <- c("Biostrings", "cleaver")
 
 install_if_missing <- function(pkgs, repos = getOption("repos")) {
@@ -32,6 +24,7 @@ suppressPackageStartupMessages({
   library(Biostrings)
   library(cleaver)
   library(VennDiagram)
+  library(ggrepel)
 })
 
 #--------------------------------------
@@ -40,10 +33,10 @@ suppressPackageStartupMessages({
 parse_args <- function() {
   args <- commandArgs(trailingOnly = TRUE)
   defaults <- list(
-    protein_file = "report.pr_matrix.tsv",           # example DIA-NN protein table
+    protein_file = NULL,
     peptide_file = NULL,
-    fasta_file = "harpagifer_proteome_PD.fasta",     # example FASTA
-    known_sg_file = "data/stress_granule_rbp_reference.csv",
+    fasta_file = NULL,
+    known_sg_file = NULL,
     known_rbp_file = NULL,
     output_dir = "SPP_output",
     fc_cut = 2,
@@ -119,36 +112,17 @@ main <- function() {
     stop("Provide at least protein_file= and fasta_file= arguments.")
   }
 
-  if (!file.exists(args$protein_file)) {
-    stop("protein_file not found: ", args$protein_file,
-         "\nPass protein_file=... or place report.pr_matrix.tsv beside the script.")
-  }
-  if (!file.exists(args$fasta_file)) {
-    stop("fasta_file not found: ", args$fasta_file,
-         "\nPass fasta_file=... (e.g., path/to/harpagifer_proteome_PD.fasta).")
-  }
-
   dir.create(args$output_dir, showWarnings = FALSE, recursive = TRUE)
 
   # 1) Load protein-level DIA-NN output
   prot_raw <- readr::read_tsv(args$protein_file, show_col_types = FALSE) %>%
     janitor::clean_names()
 
-  find_intensity_column <- function(pattern, cols) {
-    direct <- grep(pattern, cols, value = TRUE)
-    if (length(direct) == 1) return(direct)
-    # Fallback: try matching on basenames in case DIA-NN stored full paths
-    base_hits <- cols[grepl(pattern, basename(cols))]
-    if (length(base_hits) == 1) return(base_hits)
-    stop(
-      "Could not uniquely identify columns with pattern '", pattern, "'.\n",
-      "Matched columns: ", paste(c(direct, base_hits), collapse = ", "), "\n",
-      "Supply plus_pattern=/minus_pattern that match your column names (see header)."
-    )
+  minus_col <- grep(args$minus_pattern, colnames(prot_raw), value = TRUE)
+  plus_col  <- grep(args$plus_pattern,  colnames(prot_raw), value = TRUE)
+  if (length(minus_col) != 1 || length(plus_col) != 1) {
+    stop("Could not uniquely identify plus/minus intensity columns; adjust plus_pattern/minus_pattern.")
   }
-
-  minus_col <- find_intensity_column(args$minus_pattern, colnames(prot_raw))
-  plus_col  <- find_intensity_column(args$plus_pattern,  colnames(prot_raw))
 
   # 2) Compute theoretical peptides for iBAQ
   aa <- Biostrings::readAAStringSet(args$fasta_file)
@@ -255,19 +229,14 @@ main <- function() {
   novel_high_plus <- high_plus_annot %>% filter(known_status == "Novel_candidate")
 
   # 6) Volcano-esque plot
-  plot_df <- prot_fc %>%
-    mutate(
-      volcano_cat = case_when(
-        category_presence == "plus_only" ~ "plus_only",
-        category_presence == "minus_only" ~ "minus_only",
-        high_enriched_plus ~ "high_enriched_plus",
-        TRUE ~ "other"
-      )
-    ) %>%
-    filter(
-      is.finite(log2_fc_plus_vs_minus),
-      is.finite(mean_log10_ibaq)
+  plot_df <- prot_fc %>% mutate(
+    volcano_cat = case_when(
+      category_presence == "plus_only" ~ "plus_only",
+      category_presence == "minus_only" ~ "minus_only",
+      high_enriched_plus ~ "high_enriched_plus",
+      TRUE ~ "other"
     )
+  )
 
   p_volcano <- ggplot(plot_df, aes(x = log2_fc_plus_vs_minus,
                                    y = mean_log10_ibaq,
@@ -318,8 +287,8 @@ main <- function() {
   # 8) Optional peptide-level exports for seqLogo
   if (!is.null(args$peptide_file) && file.exists(args$peptide_file)) {
     pep_raw <- readr::read_tsv(args$peptide_file, show_col_types = FALSE)
-    minus_col_p <- find_intensity_column(args$minus_pattern, colnames(pep_raw))
-    plus_col_p  <- find_intensity_column(args$plus_pattern,  colnames(pep_raw))
+    minus_col_p <- grep(args$minus_pattern, colnames(pep_raw), value = TRUE)
+    plus_col_p <- grep(args$plus_pattern, colnames(pep_raw), value = TRUE)
 
     pep <- pep_raw %>%
       mutate(

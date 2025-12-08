@@ -11,11 +11,11 @@ This repository now provides an R-based workflow for analysing DIA-NN output fro
 - Writes gene/protein lists for downstream tools (DAVID/InterPro, D2P2, seqLogo) and optionally processes peptide-level tables.
 
 ## Requirements (R packages)
-Install the following CRAN/Bioconductor packages: `tidyverse`, `janitor`, `Biostrings`, `cleaver`, `VennDiagram`.
+Install the following CRAN/Bioconductor packages: `tidyverse`, `janitor`, `Biostrings`, `cleaver`, `VennDiagram`, `ggrepel`.
 
 The script now auto-installs missing packages (CRAN + Bioconductor) when it starts, so you can simply run `Rscript spp_analysis.R ...` on a clean R setup. If you prefer to preinstall manually:
 ```r
-install.packages(c("tidyverse", "janitor", "VennDiagram"))
+install.packages(c("tidyverse", "janitor", "VennDiagram", "ggrepel"))
 if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
 BiocManager::install(c("Biostrings", "cleaver"))
 ```
@@ -32,23 +32,11 @@ Rscript spp_analysis.R \
   output_dir=analysis_outputs
 ```
 
-If you also want peptide/precursor-level exports (e.g., for seqLogo), add:
-
-```bash
-  peptide_file=path/to/diann_precursors.tsv
-```
-
-Default placeholders (`protein_file=report.pr_matrix.tsv`, `fasta_file=harpagifer_proteome_PD.fasta`) are provided for convenience; if those files are not alongside the script, pass the correct paths explicitly to avoid "file not found" errors.
-
 If you are using DIA-NN's `report.pr_matrix.tsv` as your protein-level table, pass it as `protein_file=`. The script only needs two intensity columns—one for SPP minus and one for SPP plus—so adjust `plus_pattern` / `minus_pattern` if your filenames differ from the defaults (`SPP_plus.raw`, `SPP_minus.raw`).
-
-Column-matching is flexible: the script first checks the full column names, then the basenames (useful if DIA-NN embedded full file paths). If multiple columns match a pattern, it will list them and ask you to provide a more specific regex.
 
 Required inputs (minimum):
 - `protein_file`: DIA-NN protein-level table (e.g., `report.pr_matrix.tsv`). Must include `Protein.Group`, `Genes`, and one intensity column per condition (plus/minus).
 - `fasta_file`: FASTA used for iBAQ digestion (e.g., `harpagifer_proteome_PD.fasta`).
-
-Where to point these files: supply the full/relative paths via the `protein_file=` and `fasta_file=` command-line arguments when you call `Rscript`; you do **not** need to edit the script itself.
 
 Optional inputs:
 - `peptide_file`: DIA-NN peptide/precursor table if you want seqLogo exports.
